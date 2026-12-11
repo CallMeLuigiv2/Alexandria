@@ -24,3 +24,7 @@ what "lossless" means, and who does what.
 
 Research in this project is written by one AI model and checked claim by claim
 against its sources by a different one. Nothing is published unchecked.
+
+## Licence
+
+MIT, see `LICENSE`.
