@@ -46,6 +46,12 @@ Three facts settled by the header:
 
 ## First speed ceiling (estimate, to be replaced by E15)
 
+> **Replaced by measurement (2026-12-11):** Jiansu's E15a measured this PC at
+> about 50 GB/s for CPU reads and 475 GB/s for GPU memory, and redid this
+> table with those numbers (about 91 tok/s in turns, about 178 side by side),
+> plus two costs this estimate leaves out: CPU-GPU hand-offs and copies
+> taking RAM bandwidth from the CPU. See Jiansu's `docs/LAB-NOTEBOOK.md`.
+
 With the placement measured in E01 (experts of about 19 layers on the GPU):
 
 - GPU reads about 2,324 + 19 x 12 = about 2,550 MiB per token. At the
