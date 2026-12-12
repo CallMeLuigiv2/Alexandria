@@ -36,7 +36,7 @@ reaches further than the table. Four ways around a slow road:
 | # | Limit | Kind | Source |
 |---|---|---|---|
 | L1 | RAM gives about 50 GB/s, and the CPU's reads and copies to the GPU **share** it (about 51 GB/s together) | measured | E15a |
-| L2 | One CPU-GPU hand-off costs 100 to 120 us on Windows (E15a, measured). In E15c's simulation, about 85 us of a comparable hand-off went with the copy-engine transport (it drops to about 35 us when a kernel moves the data), and about 28 to 35 us is the driver's wait and signalling. Every change of GPU engine costs 30 to 42 us of GPU time, and a Windows thread on the CPU runs once per change (E15c-diag; that the GPU waits for that thread fits, but is not shown directly). A mailbox round trip from a thread on logical processor 0 takes about 23 us instead of 4, because Windows runs the GPU's interrupt handlers there (E15c-diag) | measured (E15a, E15c-diag), derived from a simulation (E15c); one PC, HAGS off | E15a, E15c, E15c-diag |
+| L2 | One CPU-GPU hand-off costs 100 to 120 us on Windows (E15a, measured). In E15c's simulation, about 85 us of a comparable hand-off went with the copy-engine transport (it drops to about 35 us when a kernel moves the data), and about 28 to 35 us is the driver's wait and signalling. Every change of GPU engine costs 30 to 42 us of GPU time, and a Windows thread on the CPU runs once per change (E15c-diag); a kernel trace shows each change of copy direction as a loop through the CPU of about 35 us (E15c-trace). A mailbox round trip from a thread on logical processor 0 takes about 23 us instead of 4, because Windows runs the GPU's interrupt handlers there (E15c-diag). **With hardware GPU scheduling (HAGS) on** (E15c-hags), the costs move: a stream write after other work costs 17 to 26 us and a satisfied stream wait about as much (a mailbox round trip about 50 to 65 us), every enqueue call about 5 us more, a change between copy directions 8 us, between a kernel and a copy 24 to 30 us; a kernel polling pinned memory still takes 2 us | measured (E15a, E15c-diag, E15c-trace, E15c-hags), derived from a simulation (E15c); one PC, HAGS off and on | E15a, E15c, E15c-diag, E15c-trace, E15c-hags |
 | L3 | 12 GB of GPU memory against a 30.9 GB model: experts of only about 19 of 40 layers fit | known | E01, R05 |
 | L4 | Which experts a layer needs is known only when its router runs | known | R08, papers |
 | L5 | Drafting multiplies the CPU's expert reads: the union of experts over 1, 2, 3 positions is about 8, 15.8, 23.3 per layer | derived (uniform routing) | MoESD formula, IDEAS.md |
@@ -58,8 +58,12 @@ why the copy engines cost so much: every change of GPU engine (kernel to copy en
 one copy direction to the other) costs 30 to 42 us of GPU time and 6.5 to 10 us
 of CPU to queue. Each change is a separate piece of work for Windows: a System
 thread at priority 16 (fits Windows' GPU scheduler, which runs on the CPU while
-hardware GPU scheduling is off) runs once per change. That the GPU waits for that
-thread fits the numbers but is not shown directly.
+hardware GPU scheduling is off) runs once per change. A kernel trace (E15c-trace)
+showed the loop for changes of copy direction: the GPU's interrupt on CPU 0, a
+DPC, then that thread (it starts in Windows' GPU scheduler module, dxgmms2.sys),
+about 35 us per change, about the size of the GPU's wait (42 us, measured in
+another run). With hardware GPU scheduling on (E15c-hags), a change between copy
+directions costs 8 us and one between a kernel and a copy 24 to 30 us.
 (This section first said the wait was most of it; E15c's simulation points the
 other way.)
 
@@ -123,12 +127,24 @@ sequenceDiagram
     example 19 / 24 / 21 / 20 slow of 400 under 12 heavy threads, against
     0 / 0 / 2 / 0), with no loss seen for the background threads at the loads
     tested. In `host_func`, the CUDA driver's callback thread did it (below). It
-    is not the mailbox itself, so the mailbox stands as the faster choice and zero
-    copy with the driver wait as the fallback.
+    is not the mailbox itself, so with HAGS off the mailbox stands as the faster
+    choice and zero copy with the driver wait as the fallback (with HAGS on, the
+    other way round: below).
   - A new cost of the mailbox (E15c-diag): while it waits, the GPU is held for
     other programs. A second program drawing a frame every 16.7 ms saw frames of
     4.3 ms mean and 9.3 ms max during mailbox tokens, against 0.38 and 0.54 ms
-    with the driver wait.
+    with the driver wait. With HAGS on (E15c-hags): 0.34 and 0.52 ms.
+  - **With HAGS on, the mailbox lost its lead (E15c-hags).** Its own operations
+    are the slow part: a stream write that follows other work costs 17 to
+    26 us, a satisfied stream wait about as much, and its round trip per layer
+    (`signal+up`) went from 8.6 to 44.8 us, and the
+    simulated token from 8.6 to 9.9 ms (quiet PC, in a graph). The best cell
+    with HAGS on is zero copy with the driver wait, 9.0 to 9.3 ms. The change to
+    test (E15d): the GPU waits with a kernel that polls pinned memory (2.0 us per
+    round trip, no interrupts; with HAGS on, another stream's kernel runs beside
+    it in 11 us on average, though a second context's frame takes 4.5 times as
+    long; with HAGS off it held another stream back up to 300 ms), and signals by a kernel writing
+    pinned memory. So C1 picks its hand-off by the HAGS setting.
 - **Three rules seen on this PC (Windows, one driver):** the driver collects queued work and sends
   it to the GPU only when forced (seen here: without a stream query after queuing,
   the GPU never saw the waits), so the engine must force it after queuing a token.
@@ -138,7 +154,8 @@ sequenceDiagram
   GPU should not run on logical processor 0: there the mailbox round trip took
   about 23 us instead of 4 with the GPU warm (18 instead of 6 from idle), in all
   three E15c runs. Cause (E15c-diag): the GPU's interrupts and DPCs are taken on
-  logical processor 0, about one per piece of completed work; with a kernel
+  logical processor 0, about one per piece of completed work (HAGS off; with
+  it on, a round trip from LP 0 is no longer slower: E15c-hags); with a kernel
   that polls host memory instead (no queue operation per trip), LP 0 is as fast
   as the others (2.0 us).
 - **Three more, from E15c-diag (same PC, HAGS off):** run the engine's CPU threads
@@ -146,8 +163,9 @@ sequenceDiagram
   callback thread off the workers' processors, even when that thread was
   placed on one); keep driver
   threads off the workers' processors (or use no per-layer driver callback at
-  all); and do not count on a second stream: in one CUDA context, work in a
-  second stream waited for the first stream's work in 36 of 36 cases, where
+  all); and with HAGS off, do not count on a second stream: in one CUDA context, work in a
+  second stream waited for the first stream's work in 36 of 36 cases (with HAGS
+  on, it ran at once in 48 of 54: E15c-hags), where
   stream 1 held a wait or ran a 50 ms one-block kernel, even one that touches no memory
   (tiny stream-2 work only; copies not tested; WDDM and this driver cannot be
   told apart here). Plan overlap from the order of one queue.
@@ -160,13 +178,17 @@ sequenceDiagram
   (11 pairs). Why (E15c-diag): the driver wakes its callback thread for every
   layer, about 35 us before the CPU work can start (59.5 us per layer for
   signal and return, against 37.7 for the driver wait), consistent with a
-  thread wake-up. And Windows places that thread per process run (15 slow
-  tokens of 500 on a quiet PC in a run where it landed next to a worker). When
+  thread wake-up (E15c-trace: an interrupt, then two thread wake-ups per layer,
+  35 to 41 us). And Windows places that thread per process run (15 slow
+  tokens of 500 on a quiet PC in a run where it landed next to a worker); when
+  its wait ends it is boosted to priority 9 and, with every processor busy,
+  pushes off whatever runs at 8 (E15c-trace). With HAGS on, its tail under load
+  followed the same placement, not HAGS (E15c-hags). When
   we set its ideal processor to a worker's, the median simulated token went
   from 10 to 26 to 28 ms under light background load; with the workers at high
   priority, it stayed at 10.3 to 10.5 ms (one run per cell). This says nothing about Linux, where KTransformers
   runs.
-- **Effect (estimate from the simulation):** hand-offs per token go from 2.3 to
+- **Effect (estimate from the simulation, HAGS off):** hand-offs per token go from 2.3 to
   3.6 ms (today's way, measured above the work) to about 0.7 to 1.0 ms with zero
   copy and the driver wait (the quietest cells), or about 0.45 to 0.65 ms with
   the mailbox (its slow tokens now mostly explained: E15c-diag). Added to E15a's 11 ms
@@ -174,10 +196,11 @@ sequenceDiagram
   with zero copy, and about 11.4 to 11.7 ms with the mailbox. This adds a
   simulation's hand-off cost to a ceiling computed for the real model; a real
   engine also overlaps GPU and CPU work. E15b measures the real timeline.
-- **Still to measure:** everything above with hardware GPU scheduling on
-  (E15c-hags: can a second stream overlap; do engine changes get cheaper); why
-  LP 0's round trip is shorter just after idle, and the rule that places the
-  driver's callback thread (an admin trace); why an idle GPU sometimes stays in
+- **Still to measure:** with HAGS on, why each queue operation after other work
+  costs 17 to 26 us and each enqueue call 5 us more (a kernel trace with HAGS on, the
+  owner's call); the mailbox rebuilt on a polling kernel and kernel writes, and
+  what a CUDA graph launch costs with HAGS on (E15d); why LP 0's round trip is
+  shorter just after idle (partly answered in E15c-trace); why an idle GPU sometimes stays in
   P8 for 5 s of round trips and sometimes reaches P5 within 200 ms; the layer's last kernel writing
   its output straight into pinned memory (no separate copy kernel); all of it
   under the real model (E15b).
@@ -261,10 +284,13 @@ is likely to pay.
 
 **A constraint from E15c-diag (this PC, HAGS off):** a second stream in the same
 CUDA context did not run beside the first. A one-block kernel waited the whole
-50 ms of another stream's kernel, in 36 of 36 cases. So a prefetch "on a side
-stream" (here, or C5's Engram rows) would not overlap the layer's work, unless
-copy-engine copies behave differently (untested: E15d) or HAGS changes it
-(E15c-hags). And each change of GPU engine costs 30 to 42 us (C1).
+50 ms of another stream's kernel, in 36 of 36 cases. So with HAGS off a prefetch
+"on a side stream" (here, or C5's Engram rows) would not overlap the layer's
+work, unless copy-engine copies behave differently (untested: E15d). **With HAGS
+on (E15c-hags), it ran at once in 48 of 54 cases** and in the rest before the
+first stream finished (tiny work only). Whether a prefetch's copies run beside a
+kernel is tested in E15d. Each change of GPU engine costs 30 to 42 us with HAGS
+off, 8 to 30 us with it on (C1).
 
 - **Must measure first (E16):** hit rate of each signal per layer, on traces from
   real chats.
@@ -351,18 +377,20 @@ Padlock's terminal knows when the owner is typing. The engine does not. Joined:
 - **C8. Large pages for experts in RAM.** 4 KiB pages restart the CPU's hardware
   prefetcher at every page; 2 MiB pages may lift the 50 GB/s. Needs the
   "lock pages in memory" right on Windows. Measure in Jiansu first.
-- **C9. Hardware-accelerated GPU scheduling.** Off on this PC. With it off,
-  Windows' GPU scheduler runs on the CPU: E15c-diag saw a System thread at
-  priority 16 run about once per piece of work sent to the GPU, which includes
-  every change of GPU engine, and a second stream in the same context did not
-  run beside the first in 36 of 36 cases. HAGS on may change both, and so the hand-off cost (L2).
-  Needs a restart: the owner's call. Test in E15c-hags.
+- **C9. Hardware-accelerated GPU scheduling.** On since 2026-12-11 (the owner's
+  change, with a restart). Measured both ways (E15c-diag off, E15c-hags on). On:
+  a second stream runs beside the first, a change between copy directions drops
+  from 42 to 8 us, and other programs' frames no longer wait behind our GPU waits
+  (beside our big kernels nothing changed). But a
+  stream write after other work costs 17 to 26 us (a satisfied wait about as much), and
+  every enqueue call about 5 us more. Neither setting wins everything: the engine
+  must detect it and pick its hand-off (C1).
 
 ## Order
 
 | Step | What | Why first |
 |---|---|---|
-| 1 | E15c and E15c-diag (Jiansu, no model): **done 2026-12-11** (C1 above). Next, E15c-hags: the same probes with HAGS on (a restart, the owner's call) | whether a second stream can overlap and whether engine changes get cheaper decides how C1 and C3 move data; no model load |
+| 1 | E15c, E15c-diag, E15c-trace and E15c-hags (Jiansu, no model): **done 2026-12-11** (C1 above). Next, E15d: the mailbox on a polling kernel and kernel writes, copies in a second stream, a graph's launch cost, the clocks lined up by a polling kernel (no model) | decides C1's hand-off for each HAGS setting and whether C3 can prefetch on a side stream; no model load |
 | 2 | E17 (loads the model): llama.cpp's own expert cache on this PC | the baseline every component must beat |
 | 3 | E15b + E16 (load the model): one token's timeline; routing traces; n-gram rows and page faults | decide C3, C4, C5 with numbers |
 | 4 | Tonghe: C1, then C2 | the biggest structural gain: from "in turns" toward "side by side" |

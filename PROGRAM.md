@@ -218,7 +218,7 @@ speedup.
 | # | Workstream | Repository | State |
 |---|---|---|---|
 | W1 | Research and paper reading | all | R01-R05, R07, R08, R10 and 23 paper notes done and checked; R06, R09, R11 next |
-| W2 | Measure the PC without the model (E15a), then where the time of one token goes (E15b, loads the model) | Jiansu | E15a, E15c and E15c-diag done 2026-12-11; E15c-hags planned (a restart: the owner's call) |
+| W2 | Measure the PC without the model (E15a), then where the time of one token goes (E15b, loads the model) | Jiansu | E15a, E15c, E15c-diag, E15c-trace and E15c-hags done 2026-12-11; E15d next (no model) |
 | W3 | Which experts the router picks, overlap across draft positions, the MTP layer against the main model (E16, loads the model) | Tonghe | waiting on the owner's go for model runs |
 | W4 | llama.cpp's own expert cache on this PC (E17, loads the model): the baseline Tonghe must beat | Tonghe | waiting on the owner's go for model runs |
 | W5 | Tonghe itself: reference dumper, then one layer, then the whole model, then the scheduling, cache and drafting ideas in `docs/papers/IDEAS.md` | Tonghe | not started |
