@@ -1,9 +1,10 @@
 # P01: The limits we measured, and the components that answer them
 
 **State: draft, 2026-12-11.** Written by the engineering lead (an AI model) from
-E15a's measurements and the research notes, then updated with E15c's results
-(Jiansu). Prior art: `P01-prior-art.md` (a research agent, Haiku). Claims
-checked by a second model: `P01-check.md`; the E15c update: `P01-E15c-check.md`.
+E15a's measurements and the research notes, then updated with E15c's and
+E15c-diag's results (Jiansu). Prior art: `P01-prior-art.md` (a research agent,
+Haiku). Claims checked by a second model: `P01-check.md`; the E15c update:
+`P01-E15c-check.md`; the E15c-diag update: `P01-E15c-diag-check.md`.
 Nothing here is a result except where a measurement is named.
 
 ## The lesson we borrow
@@ -35,12 +36,12 @@ reaches further than the table. Four ways around a slow road:
 | # | Limit | Kind | Source |
 |---|---|---|---|
 | L1 | RAM gives about 50 GB/s, and the CPU's reads and copies to the GPU **share** it (about 51 GB/s together) | measured | E15a |
-| L2 | One CPU-GPU hand-off costs 100 to 120 us on Windows (E15a, measured). In E15c's simulation, about 85 us of a comparable hand-off went with the copy-engine transport (it drops to about 35 us when a kernel moves the data), and about 28 to 35 us is the driver's wait and signalling; why the copy engines cost so much is not known. A mailbox round trip from a thread on logical processor 0 takes about 23 us instead of 4 | measured (E15a), derived from a simulation (E15c); one PC | E15a, E15c |
+| L2 | One CPU-GPU hand-off costs 100 to 120 us on Windows (E15a, measured). In E15c's simulation, about 85 us of a comparable hand-off went with the copy-engine transport (it drops to about 35 us when a kernel moves the data), and about 28 to 35 us is the driver's wait and signalling. Every change of GPU engine costs 30 to 42 us of GPU time, and a Windows thread on the CPU runs once per change (E15c-diag; that the GPU waits for that thread fits, but is not shown directly). A mailbox round trip from a thread on logical processor 0 takes about 23 us instead of 4, because Windows runs the GPU's interrupt handlers there (E15c-diag) | measured (E15a, E15c-diag), derived from a simulation (E15c); one PC, HAGS off | E15a, E15c, E15c-diag |
 | L3 | 12 GB of GPU memory against a 30.9 GB model: experts of only about 19 of 40 layers fit | known | E01, R05 |
 | L4 | Which experts a layer needs is known only when its router runs | known | R08, papers |
 | L5 | Drafting multiplies the CPU's expert reads: the union of experts over 1, 2, 3 positions is about 8, 15.8, 23.3 per layer | derived (uniform routing) | MoESD formula, IDEAS.md |
 | L6 | The n-gram table (11.5 GB) is memory-mapped from disk. With 32 GB of RAM it may not stay resident, and a missing page is a disk read | **hypothesis** | R04, memory notes |
-| L7 | An idle GPU sleeps (P8, 210 MHz, PCIe gen 1). How long it takes to wake is **not** measured: E15a's 2 s warm-up was enough, a shorter one (5 kernels) was not | measured (state), unknown (time) | E15a |
+| L7 | An idle GPU sleeps (P8, 210 MHz, PCIe gen 1). How long it takes to wake is **not** measured: E15a's 2 s warm-up was enough, a shorter one (5 kernels) was not. E15c-diag: 5 s of nothing but round trips kept it in P8 (8.7 us per trip against 4.0 warm); in another probe it was in P5 within 200 ms | measured (state), unknown (time) | E15a, E15c-diag |
 | L8 | The GPU also drives the desktop: Windows may stop any GPU job that runs longer than about 2 s (TDR) and shares the GPU with the compositor | known | Windows docs |
 | L9 | Under CUDA work the GPU runs its memory 2.4% slower (P2: 10,251 vs 10,501 MHz) | measured | E15a |
 
@@ -52,9 +53,15 @@ Today each layer whose experts are in RAM does: GPU work, copy down, **wait**,
 CPU work, copy up, GPU work. E15c (Jiansu, 2026-12-11) measured where the
 100 us goes: about 85 us is the two 8 KiB copies on the GPU's copy engines,
 queued between kernels; about 28 to 35 us is the CPU waiting on the driver.
-These are derived from a simulation, and why the copy engines cost so much there
-is not known. (This section first said the wait was most of it; E15c's
-simulation points the other way.)
+These are derived from a simulation. E15c-diag (Jiansu, same day) narrowed down
+why the copy engines cost so much: every change of GPU engine (kernel to copy engine, or
+one copy direction to the other) costs 30 to 42 us of GPU time and 6.5 to 10 us
+of CPU to queue. Each change is a separate piece of work for Windows: a System
+thread at priority 16 (fits Windows' GPU scheduler, which runs on the CPU while
+hardware GPU scheduling is off) runs once per change. That the GPU waits for that
+thread fits the numbers but is not shown directly.
+(This section first said the wait was most of it; E15c's simulation points the
+other way.)
 
 So C1 has two parts. **The transport:** the hidden state moves by a kernel
 reading or writing pinned host memory, never by the copy engines. **The
@@ -107,14 +114,21 @@ sequenceDiagram
     matched by run and placement: **16 to 21% less** (for example 11.4 to 9.0 ms).
     Most of the gain is the transport; the mailbox saves a further 0.05 to
     0.53 ms, the low end within noise.
-  - Not settled: in the quietest cells, more than 10% of tokens were slow (worst
-    30 to 44 ms against medians of 8.9 to 10.2 ms) in 6 of 12 zero-copy cells that
-    queue the whole token at once, 4 of them run 1's `all_cores` cells, back to
-    back. None of 3 such quiet cells with zero copy and the driver wait; in the
-    busier runs that kind had slow tokens too. Not explained, and not shown to
-    belong to the mailbox itself; E15c-tails will keep every token's time. Best
-    guess until then, from 3 quiet cells: zero copy plus the driver wait is the
-    safer choice, and the mailbox the faster one.
+  - Slow tokens, mostly explained by E15c-diag (every layer timed; of 1,877 slow
+    tokens, 1,601 got one named cause and 276 were spread over several layers):
+    one of the engine's pinned threads was off the CPU when it should have run.
+    E15c's frequent slow tokens in quiet mailbox cells did not come back (0 of
+    500 in both quiet mailbox cells). Under background load, other threads did it: raising the engine's
+    threads to `THREAD_PRIORITY_HIGHEST` removed nearly all slow tokens (one run per cell; for
+    example 19 / 24 / 21 / 20 slow of 400 under 12 heavy threads, against
+    0 / 0 / 2 / 0), with no loss seen for the background threads at the loads
+    tested. In `host_func`, the CUDA driver's callback thread did it (below). It
+    is not the mailbox itself, so the mailbox stands as the faster choice and zero
+    copy with the driver wait as the fallback.
+  - A new cost of the mailbox (E15c-diag): while it waits, the GPU is held for
+    other programs. A second program drawing a frame every 16.7 ms saw frames of
+    4.3 ms mean and 9.3 ms max during mailbox tokens, against 0.38 and 0.54 ms
+    with the driver wait.
 - **Three rules seen on this PC (Windows, one driver):** the driver collects queued work and sends
   it to the GPU only when forced (seen here: without a stream query after queuing,
   the GPU never saw the waits), so the engine must force it after queuing a token.
@@ -123,25 +137,48 @@ sequenceDiagram
   Between tokens, nothing may be left waiting. And the thread that waits for the
   GPU should not run on logical processor 0: there the mailbox round trip took
   about 23 us instead of 4 with the GPU warm (18 instead of 6 from idle), in all
-  three E15c runs. Measured for the round trip only; cause not known.
+  three E15c runs. Cause (E15c-diag): the GPU's interrupts and DPCs are taken on
+  logical processor 0, about one per piece of completed work; with a kernel
+  that polls host memory instead (no queue operation per trip), LP 0 is as fast
+  as the others (2.0 us).
+- **Three more, from E15c-diag (same PC, HAGS off):** run the engine's CPU threads
+  above normal priority (in one run per cell, it also kept the driver's
+  callback thread off the workers' processors, even when that thread was
+  placed on one); keep driver
+  threads off the workers' processors (or use no per-layer driver callback at
+  all); and do not count on a second stream: in one CUDA context, work in a
+  second stream waited for the first stream's work in 36 of 36 cases, where
+  stream 1 held a wait or ran a 50 ms one-block kernel, even one that touches no memory
+  (tiny stream-2 work only; copies not tested; WDDM and this driver cannot be
+  told apart here). Plan overlap from the order of one queue.
 - **Main alternative, raced:** KTransformers (SOSP 2025) hands off with
   `cudaLaunchHostFunc` inside one CUDA graph: the GPU stream calls a CPU function
   at the hand-off point (P01-check.md, from its PDF). E15c raced a re-creation of
   that mechanism, not KTransformers itself. On this Windows PC, in every clean
   zero-copy comparison, it was slower than the plain driver wait: by 0.32 to
   1.0 ms per token inside a graph (10 matched pairs), 0.34 to 1.2 ms without one
-  (11 pairs). Why is not tested. This says nothing about Linux, where
-  KTransformers runs.
+  (11 pairs). Why (E15c-diag): the driver wakes its callback thread for every
+  layer, about 35 us before the CPU work can start (59.5 us per layer for
+  signal and return, against 37.7 for the driver wait), consistent with a
+  thread wake-up. And Windows places that thread per process run (15 slow
+  tokens of 500 on a quiet PC in a run where it landed next to a worker). When
+  we set its ideal processor to a worker's, the median simulated token went
+  from 10 to 26 to 28 ms under light background load; with the workers at high
+  priority, it stayed at 10.3 to 10.5 ms (one run per cell). This says nothing about Linux, where KTransformers
+  runs.
 - **Effect (estimate from the simulation):** hand-offs per token go from 2.3 to
   3.6 ms (today's way, measured above the work) to about 0.7 to 1.0 ms with zero
   copy and the driver wait (the quietest cells), or about 0.45 to 0.65 ms with
-  the mailbox (which has the open slow-token question). Added to E15a's 11 ms
+  the mailbox (its slow tokens now mostly explained: E15c-diag). Added to E15a's 11 ms
   "in turns" ceiling, that is about 13.3 to 14.6 ms today, about 11.7 to 12.0 ms
   with zero copy, and about 11.4 to 11.7 ms with the mailbox. This adds a
   simulation's hand-off cost to a ceiling computed for the real model; a real
   engine also overlaps GPU and CPU work. E15b measures the real timeline.
-- **Still to measure:** the slow tokens (E15c-tails, with hardware GPU scheduling
-  off and on); why logical processor 0 is slow; the layer's last kernel writing
+- **Still to measure:** everything above with hardware GPU scheduling on
+  (E15c-hags: can a second stream overlap; do engine changes get cheaper); why
+  LP 0's round trip is shorter just after idle, and the rule that places the
+  driver's callback thread (an admin trace); why an idle GPU sometimes stays in
+  P8 for 5 s of round trips and sometimes reaches P5 within 200 ms; the layer's last kernel writing
   its output straight into pinned memory (no separate copy kernel); all of it
   under the real model (E15b).
 - **Lossless:** strict by design: same math, same order, the transport copies
@@ -221,6 +258,13 @@ Engram rows. But three signals arrive **before** a layer's router runs:
 A prediction is only a hint: a wrong one wastes a copy, never changes a result.
 But a copy is not free (L1, next component), so a hint is acted on only when it
 is likely to pay.
+
+**A constraint from E15c-diag (this PC, HAGS off):** a second stream in the same
+CUDA context did not run beside the first. A one-block kernel waited the whole
+50 ms of another stream's kernel, in 36 of 36 cases. So a prefetch "on a side
+stream" (here, or C5's Engram rows) would not overlap the layer's work, unless
+copy-engine copies behave differently (untested: E15d) or HAGS changes it
+(E15c-hags). And each change of GPU engine costs 30 to 42 us (C1).
 
 - **Must measure first (E16):** hit rate of each signal per layer, on traces from
   real chats.
@@ -307,14 +351,18 @@ Padlock's terminal knows when the owner is typing. The engine does not. Joined:
 - **C8. Large pages for experts in RAM.** 4 KiB pages restart the CPU's hardware
   prefetcher at every page; 2 MiB pages may lift the 50 GB/s. Needs the
   "lock pages in memory" right on Windows. Measure in Jiansu first.
-- **C9. Hardware-accelerated GPU scheduling.** Off on this PC. May cut the
-  hand-off cost (L2). Needs a restart: the owner's call. Test in E15c-tails.
+- **C9. Hardware-accelerated GPU scheduling.** Off on this PC. With it off,
+  Windows' GPU scheduler runs on the CPU: E15c-diag saw a System thread at
+  priority 16 run about once per piece of work sent to the GPU, which includes
+  every change of GPU engine, and a second stream in the same context did not
+  run beside the first in 36 of 36 cases. HAGS on may change both, and so the hand-off cost (L2).
+  Needs a restart: the owner's call. Test in E15c-hags.
 
 ## Order
 
 | Step | What | Why first |
 |---|---|---|
-| 1 | E15c (Jiansu, no model): **done 2026-12-11** (C1 above). Next, E15c-tails: every token's time, 500+ tokens per cell, HAGS off and on | the choice between the mailbox and the driver wait in C1 (and so C2) depends on it; no model load |
+| 1 | E15c and E15c-diag (Jiansu, no model): **done 2026-12-11** (C1 above). Next, E15c-hags: the same probes with HAGS on (a restart, the owner's call) | whether a second stream can overlap and whether engine changes get cheaper decides how C1 and C3 move data; no model load |
 | 2 | E17 (loads the model): llama.cpp's own expert cache on this PC | the baseline every component must beat |
 | 3 | E15b + E16 (load the model): one token's timeline; routing traces; n-gram rows and page faults | decide C3, C4, C5 with numbers |
 | 4 | Tonghe: C1, then C2 | the biggest structural gain: from "in turns" toward "side by side" |
