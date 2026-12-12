@@ -332,7 +332,9 @@ spends. In prefill (many tokens at once) the answer flips: copying everything
 wins, because each copied expert serves hundreds of tokens.
 
 - **Builds on:** ideas I4, I5, I7 (IDEAS.md); llama.cpp's frequency-aware cache
-  (E17) as the baseline to beat. Prior art: contention between copies and CPU
+  (E17) as the baseline to beat: tuned on this PC it hits 97% of expert uses in decode batches at
+  7,552 MiB, and its tuner found a CPU share of 0.5 slower at both sizes it ran (0.95 tied at the
+  smaller size). Prior art: contention between copies and CPU
   work is known in general (forum reports, work on shared-memory chips); no
   scheduler that prices expert copies against CPU expert reads was found.
 - **Lossless:** measured level. Moving an expert between CPU and GPU changes which
@@ -412,7 +414,7 @@ Padlock's terminal knows when the owner is typing. The engine does not. Joined:
 | Step | What | Why first |
 |---|---|---|
 | 1 | E15c, E15c-diag, E15c-trace, E15c-hags (done 2026-12-11) and E15d (done 2026-12-12) (Jiansu, no model): C1's hand-off with HAGS on is the kernel mailbox, or driver sync when other programs need the GPU; side by side saves about 2,300 us per simulated token; copies run beside a kernel. Left for the owner: the same with HAGS off (a restart) | decides C1's hand-off and whether C3 can prefetch on a side stream; no model load |
-| 2 | E17 (loads the model): llama.cpp's own expert cache on this PC | the baseline every component must beat |
+| 2 | E17 (loads the model): llama.cpp's own expert cache on this PC: **done 2026-12-12**, 74 to 78 t/s warm with a 7,552 MiB cache and no CPU share (by prompt batch), 59 for the first reply, 557 to 597 t/s reading a long prompt with a prompt batch of 2048 (Tonghe `results/E17/NOTES.md`) | the baseline every component must beat |
 | 3 | E15b + E16 (load the model): one token's timeline; routing traces; n-gram rows and page faults | decide C3, C4, C5 with numbers |
 | 4 | Tonghe: C1, then C2 | the biggest structural gain: from "in turns" toward "side by side" |
 | 5 | C4, C3, C5 as the measurements justify; C6 with the terminal app | each is a separate proposal with its own check |
