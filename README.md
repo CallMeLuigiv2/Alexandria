@@ -19,7 +19,7 @@ what "lossless" means, and who does what.
 |---|---|
 | `PROGRAM.md` | The handbook |
 | `EXPERIMENTS.md` | Every experiment across the four repositories, and where its record is |
-| `docs/research/` | Research every repository uses: the hardware (R01), the model (R04, R05), communication (R07). Each report sits next to its check by a second model; where they differ, the check wins |
+| `docs/research/` | Research every repository uses: the hardware (R01), the model (R04, R05), communication (R07), what other engines teach us (R11). Each report sits next to its check by a second model; where they differ, the check wins |
 | `docs/research/data/` | Raw data, such as the model file's header |
 
 Research in this project is written by one AI model and checked claim by claim
