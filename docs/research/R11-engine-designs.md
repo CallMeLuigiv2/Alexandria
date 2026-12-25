@@ -1,16 +1,16 @@
-> Written by Claude (Opus) on 2026-12-25 from notes by research agents (Sonnet) that read the engines' source code. Checked by a second model: see `R11-check.md`. The text was corrected after the check, so the check quotes some wording that is no longer here.
+> Written by Claude (Opus) on 2026-12-25 from notes by research agents (Sonnet) that read the engines' source code. Checked by a second model: see `R11-check.md`. The text was corrected after the check and the corrections were checked again, so the check quotes some wording that is no longer here.
 
 # R11: What the top inference engines teach us
 
 The question, from the owner: what can we take and learn from each top engine? Tonghe will be built by hand, by one person, to learn the work inference companies do: writing kernels, profiling them, and serving many users. It starts with a small model on one RTX 4070. The big mixture-of-experts model comes later.
 
-The voted list of parts is in `R11-parts-voted.md`. This page is the reasoning behind it.
+The voted list of parts is in `R11-parts-voted.md`. What that list left out, the path from prompt to text, the web API and profiling one kernel, is in `R11-first-steps.md`. This page is the reasoning behind it.
 
 ## In short
 
 1. **The serving engines share a small core.** KV memory in blocks, and one loop that decides what runs each step. nano-vllm does both, with the model and layers included, in [about 1,400 lines](https://github.com/GeeeekExplorer/nano-vllm/tree/bb823b3e06983d71485a8e1f23715ebd87d98ef8/nanovllm) of Python.
 2. **Our recommendation: copy the scheduler from vLLM, kernels and kernel tests from llama.cpp, and the profiling method from NVIDIA.** SGLang and mini-sglang show how to hide the CPU's work so the GPU waits less.
-3. **None of the engines explains itself well every time.** Good messages exist, and are cited below, next to ones that hide the cause. This is where we think Tonghe can stand out.
+3. **Clear messages are not consistent.** We found good ones and ones that hide the cause, both inside mistral.rs for example. We did not check every engine for this. This is where we think Tonghe can stand out.
 4. **Build the slow, correct version first.** All five voters said our list lacked some piece of the plain path from prompt to text (tokenizer, simple forward pass, sampler), and all five put graph recording, fusion and overlapped steps after it.
 
 ## Engine by engine
@@ -31,7 +31,7 @@ The voted list of parts is in `R11-parts-voted.md`. This page is the reasoning b
 - **Take, later:** [recorded decode steps with padded batch sizes](https://github.com/NVIDIA/TensorRT-LLM/blob/32ed9556c418ca7f4e7e8c80a16c94978b2eedeb/tensorrt_llm/_torch/pyexecutor/cuda_graph_runner.py#L1996).
 - **Learn from its history:** it dropped the step that compiled a model into an engine file and [now loads models directly](https://github.com/NVIDIA/TensorRT-LLM/blob/32ed9556c418ca7f4e7e8c80a16c94978b2eedeb/docs/source/legacy/tensorrt-backend-removal.md).
 - **Learn from its trap:** in its newer KV manager, the setting for admitting requests says one thing and [the engine does another](https://github.com/NVIDIA/TensorRT-LLM/blob/32ed9556c418ca7f4e7e8c80a16c94978b2eedeb/docs/source/features/kvcache.md#L158) unless it is set by hand. Tonghe should print the policy in effect.
-- **On our Windows PC it is for reading.** Native Windows support is [deprecated since 0.18](https://github.com/NVIDIA/TensorRT-LLM/blob/32ed9556c418ca7f4e7e8c80a16c94978b2eedeb/docs/source/release-notes.md#L894).
+- **Do not plan on running it on native Windows.** Support there is [deprecated since 0.18](https://github.com/NVIDIA/TensorRT-LLM/blob/32ed9556c418ca7f4e7e8c80a16c94978b2eedeb/docs/source/release-notes.md#L894). We did not look at WSL2.
 
 ### llama.cpp
 - **Take:** [the kernel test bench](https://github.com/ggml-org/llama.cpp/blob/237d04487aef89b40e1b564bda5843308ac71b48/tests/test-backend-ops/common.cpp#L1360): random input, GPU against CPU, a check for writes past the end, and a timing mode.
@@ -55,8 +55,8 @@ The voted list of parts is in `R11-parts-voted.md`. This page is the reasoning b
 
 ## What this changes for the project
 
-- **Strata is the rival to measure, not only llama.cpp.** Its repository holds a Windows run of Qwen4-35B-A3B on an [RTX 4070 Ti with the same Ryzen 5900X](https://github.com/Niko1221/Strata/blob/64056e7d70b1a39ab2a69bb5bb33896e881a7bfd/docs/bench-results/2026-12-06-standard-rtx-4070-ti-20261206T084831Z-8a415bcd/README.md) at 148 to 157 tokens per second, and one on a [plain RTX 4070](https://github.com/Niko1221/Strata/blob/64056e7d70b1a39ab2a69bb5bb33896e881a7bfd/docs/bench-results/2026-12-06-community-rtx-4070-qwen4-35b-a3b-ud-q4-k-xl/README.md) (Linux, another processor) at 132.6 with drafting and 103.5 without the draft layer. Our E17 baseline is 74 to 78. These are not a fair comparison: both PCs have 64 GB of RAM, and the weight files and prompts differ. It is a reason to run Strata on our PC, under our rules, before the big-model work starts.
-- **The aim has widened.** On 2026-12-25 the owner asked to start with a small model and to learn kernels, profiling and serving many users. We suggest Qwen3-0.6B. `PROGRAM.md` still describes one person chatting with Qwen4-35B-A3B. This report assumes that stays the later goal; the owner decides, and `PROGRAM.md` should then say so.
+- **Strata is the rival to measure, not only llama.cpp.** Its repository holds a Windows run of Qwen4-35B-A3B on an [RTX 4070 Ti with the same Ryzen 5900X](https://github.com/Niko1221/Strata/blob/64056e7d70b1a39ab2a69bb5bb33896e881a7bfd/docs/bench-results/2026-12-06-standard-rtx-4070-ti-20261206T084831Z-8a415bcd/README.md) at 148 to 157 tokens per second with drafting on, and one on a [plain RTX 4070](https://github.com/Niko1221/Strata/blob/64056e7d70b1a39ab2a69bb5bb33896e881a7bfd/docs/bench-results/2026-12-06-community-rtx-4070-qwen4-35b-a3b-ud-q4-k-xl/README.md) (Linux, another processor) at 132.6 with drafting and 103.5 without the draft layer. Our E17 baseline, without drafting, is 74 to 78. These are not a fair comparison: both PCs have 64 GB of RAM, one has a faster card, and the weight files and prompts differ. It is a reason to run Strata on our PC, under our rules, before the big-model work starts.
+- **The aim has widened.** On 2026-12-25 the owner asked to start with a small model and to learn kernels, profiling and serving many users. We suggest Qwen3-0.6B. `PROGRAM.md` still describes one person chatting with Qwen4-35B-A3B. This report assumes that stays the later goal; the owner decides, and `PROGRAM.md` should then say so. It also says that AI models write the code, while the owner now means to build Tonghe by hand.
 - **Numbers change meaning.** Tokens per second for one chat is not enough once many users are served. Add time to first token, the gap between tokens, and the share of requests that met a target.
 
 ## Correction to an earlier note

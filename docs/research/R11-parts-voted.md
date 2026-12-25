@@ -7,7 +7,7 @@ Votes are written core / later / no. Three or more "core" makes a part **core** 
 Learnable means: on one RTX 4070 with Qwen3-0.6B.
 
 ## Missing from the ballot
-The voters named these themselves. They were not voted on as parts, but the core needs the first two.
+The voters named these themselves. They were not voted on as parts, but the core needs the first two. G1, G2 and G3 are worked out in `R11-first-steps.md`.
 
 - **G1. A plain path from prompt to text**: tokenizer, chat template, unoptimised forward pass, one contiguous KV cache, sampler. All five voters named a piece of it; two named the whole path. It needs P01 and P02 for the weights. Build it before any optimised part. Learnable: yes. Reading: [nano-vllm's Qwen3 model](https://github.com/GeeeekExplorer/nano-vllm/blob/bb823b3e06983d71485a8e1f23715ebd87d98ef8/nanovllm/models/qwen3.py#L178).
 - **G2. A streaming web API that follows OpenAI's format.** Named by three. P27, P40 and P54 all depend on it. Learnable: yes. Reading: [llama.cpp's server](https://github.com/ggml-org/llama.cpp/blob/237d04487aef89b40e1b564bda5843308ac71b48/tools/server/server-http.cpp).

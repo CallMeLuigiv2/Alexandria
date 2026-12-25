@@ -2,7 +2,7 @@
 
 Checked 2026-12-25 by two agents (Sonnet), who did not write the report or the list, by reading the local clones at the linked commits. Nothing was run.
 
-**What was done with it:** the 4 wrong claims and the partly wrong ones below were corrected in `R11-engine-designs.md` and `R11-parts-voted.md` afterwards. Judgements with no source are now worded as our recommendation. The tables quote the text as it was before that, and the corrected text was not checked a second time. File paths start with the owner and name of the repository.
+**What was done with it:** the 4 wrong claims and the partly wrong ones below were corrected in `R11-engine-designs.md` and `R11-parts-voted.md` afterwards. Judgements with no source are now worded as our recommendation. The tables quote the text as it was before that, and the corrected text was checked again: see section 3. File paths start with the owner and name of the repository.
 
 ## 1. The report
 **Verdict:** the code links are mostly sound (all linked SHAs match the clones), but fix the wrong claims and the overstatements before relying on it. 71 claims: 41 confirmed, 13 partly wrong, 4 wrong, 13 not verifiable.
@@ -142,3 +142,12 @@ Verdict: the tally is sound; a few descriptions and two statements outside the p
 - Incomplete: besides P02, P24, P50, P52, P54, P62 was also reworded, and "Needs first" changed for P13 (dropped P20) and P60 (P12 to P61), not only P12. Votes unchanged: confirmed.
 - P31 "only because": fair; v4 and v5 also cite the extra build, which follows from the same cause.
 - Not verifiable from the files: the voters' models, roles and isolation.
+
+## 3. Second check, of the corrected text
+
+Checked 2026-12-25 by another agent (Sonnet), on the 39 items marked partly wrong, wrong or not verifiable above, and on new wording and links.
+
+- 30 were fixed. No broken links and no wrong new numbers were found.
+- 4 needed another edit, made afterwards: the Strata comparison now says drafting was on and one card is faster; "none of the engines explains itself well" became a narrower claim; TensorRT-LLM is now called unsuitable for native Windows only; and the report now says `PROGRAM.md` still has AI models writing the code.
+- 5 describe how the research was done (who read what, that nothing was run). No source can prove them.
+- These last four edits were not checked a third time.
