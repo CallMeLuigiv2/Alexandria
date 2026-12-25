@@ -183,8 +183,8 @@ Every layer gets its own research, its own schema, and a check that fits it.
 | L9 | Server and harness | Process life, memory guard, GPU lock, sessions, sandbox | `DESIGN.md`, `THREAT-MODEL.md` | TLA+, tests |
 | L10 | Apps | The terminal app, the benchmark app | R10 | tests, screenshots, a critique by another model |
 
-Research done and checked: R01 to R05, R07, R08, R10, and 23 paper notes
-(Tonghe). Next: R06 kernels, R09 verification tools, R11 engine designs.
+Research done and checked: R01 to R05, R07, R08, R10, R11, and 23 paper notes
+(Tonghe). Next: R06 kernels, R09 verification tools.
 
 ## Formal verification
 
@@ -217,7 +217,7 @@ speedup.
 
 | # | Workstream | Repository | State |
 |---|---|---|---|
-| W1 | Research and paper reading | all | R01-R05, R07, R08, R10 and 23 paper notes done and checked; R06, R09, R11 next |
+| W1 | Research and paper reading | all | R01-R05, R07, R08, R10, R11 and 23 paper notes done and checked; R06, R09 next |
 | W2 | Measure the PC without the model (E15a), then where the time of one token goes (E15b, loads the model) | Jiansu | E15a, E15c, E15c-diag, E15c-trace and E15c-hags done 2026-12-11; E15d done 2026-12-12; next E15b (loads the model, the owner's go) |
 | W3 | Which experts the router picks, overlap across draft positions, the MTP layer against the main model (E16, loads the model) | Tonghe | waiting on the owner's go for model runs |
 | W4 | llama.cpp's own expert cache on this PC (E17, loads the model): the baseline Tonghe must beat | Tonghe | done 2026-12-12: 74 to 78 t/s warm (by prompt batch), 59 for the first reply, 557 to 597 t/s reading a long prompt (llama.cpp b13171, tuned cache; this PC, these prompts) |
